@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Simulateur Revenu Autoentrepreneuse</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      background: #f6f7fb;
+      color: #1b1d22;
+    }
+
+    .card {
+      width: min(560px, 92vw);
+      background: #fff;
+      border-radius: 16px;
+      box-shadow: 0 12px 40px rgba(16, 24, 40, 0.08);
+      padding: 28px;
+    }
+
+    h1 {
+      margin: 0 0 8px;
+      font-size: 1.35rem;
+    }
+
+    p {
+      margin: 0 0 18px;
+      color: #4a5160;
+      line-height: 1.4;
+    }
+
+    .grid {
+      display: grid;
+      gap: 12px;
+    }
+
+    label {
+      font-size: 0.95rem;
+      font-weight: 600;
+    }
+
+    input {
+      margin-top: 6px;
+      width: 100%;
+      box-sizing: border-box;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid #d0d5dd;
+      font-size: 1rem;
+      background: #fff;
+      color: #1b1d22;
+    }
+
+    .input-note {
+      margin: 4px 0 0;
+      font-size: 0.85rem;
+      color: #4a5160;
+      line-height: 1.3;
+    }
+
+    .error {
+      margin-top: 8px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: #fef2f2;
+      color: #991b1b;
+      font-size: 0.88rem;
+      display: none;
+    }
+
+    .error.visible {
+      display: block;
+    }
+
+    .results {
+      margin-top: 18px;
+      border-top: 1px solid #e5e7eb;
+      padding-top: 14px;
+      display: grid;
+      gap: 8px;
+    }
+
+    .line {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 0.98rem;
+    }
+
+    .line strong {
+      font-size: 1.05rem;
+    }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <h1>Simulateur de revenu net</h1>
+    <p>Charges URSSAF fixées à <strong>25,6 %</strong> pour autoentrepreneuse.</p>
+
+    <section class="grid">
+      <label>
+        Revenu HT (€)
+        <input id="revenuHt" type="number" min="0" step="0.01" placeholder="Ex : 3200">
+        <p class="input-note">Utilise ce champ seul, ou laisse-le vide si tu calcules avec TJM.</p>
+      </label>
+
+      <label>
+        TJM (€ / jour) (optionnel)
+        <input id="tjm" type="number" min="0" step="0.01" placeholder="Ex : 450">
+      </label>
+
+      <label>
+        Nombre de jours travaillés (optionnel)
+        <input id="joursTravailles" type="number" min="0" step="1" placeholder="Ex : 15">
+        <p class="input-note">Si TJM + jours sont remplis, le revenu HT est calculé automatiquement.</p>
+      </label>
+
+      <label>
+        Taux de prélèvement à la source (%)
+        <input id="tauxPas" type="number" min="0" max="100" step="0.1" placeholder="Ex : 7.5">
+      </label>
+    </section>
+    <div id="errorMessage" class="error"></div>
+
+    <section class="results">
+      <div class="line">
+        <span>Charges URSSAF (25,6 %)</span>
+        <span id="chargesUrssaf">0,00 €</span>
+      </div>
+      <div class="line">
+        <span>Après URSSAF</span>
+        <span id="apresUrssaf">0,00 €</span>
+      </div>
+      <div class="line">
+        <span>Prélèvement à la source</span>
+        <span id="montantPas">0,00 €</span>
+      </div>
+      <div class="line">
+        <strong>Revenu net estimé</strong>
+        <strong id="revenuNet">0,00 €</strong>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const URSSAF_RATE = 0.256;
+    const revenuHtInput = document.querySelector("#revenuHt");
+    const tjmInput = document.querySelector("#tjm");
+    const joursTravaillesInput = document.querySelector("#joursTravailles");
+    const tauxPasInput = document.querySelector("#tauxPas");
+    const errorMessageEl = document.querySelector("#errorMessage");
+
+    const chargesUrssafEl = document.querySelector("#chargesUrssaf");
+    const apresUrssafEl = document.querySelector("#apresUrssaf");
+    const montantPasEl = document.querySelector("#montantPas");
+    const revenuNetEl = document.querySelector("#revenuNet");
+
+    const formatEuro = new Intl.NumberFormat("fr-FR", {
+      style: "currency",
+      currency: "EUR"
+    });
+
+    function toPositiveNumber(value) {
+      const parsed = Number(value);
+      return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+    }
+
+    function setError(message) {
+      if (!message) {
+        errorMessageEl.textContent = "";
+        errorMessageEl.classList.remove("visible");
+        return;
+      }
+      errorMessageEl.textContent = message;
+      errorMessageEl.classList.add("visible");
+    }
+
+    function resetResults() {
+      chargesUrssafEl.textContent = formatEuro.format(0);
+      apresUrssafEl.textContent = formatEuro.format(0);
+      montantPasEl.textContent = formatEuro.format(0);
+      revenuNetEl.textContent = formatEuro.format(0);
+    }
+
+    function calculate() {
+      const revenuHtSaisi = toPositiveNumber(revenuHtInput.value);
+      const tjm = toPositiveNumber(tjmInput.value);
+      const joursTravailles = toPositiveNumber(joursTravaillesInput.value);
+      const tauxPas = toPositiveNumber(tauxPasInput.value) / 100;
+
+      const useRevenuHt = revenuHtSaisi > 0;
+      const useTjmJours = tjm > 0 || joursTravailles > 0;
+
+      if (useRevenuHt && useTjmJours) {
+        setError("Choisis un seul mode de saisie : revenu HT OU TJM + jours.");
+        resetResults();
+        return;
+      }
+
+      if ((tjm > 0 && joursTravailles === 0) || (tjm === 0 && joursTravailles > 0)) {
+        setError("Pour le mode TJM, renseigne à la fois le TJM et le nombre de jours.");
+        resetResults();
+        return;
+      }
+
+      setError("");
+      const revenuHt = useRevenuHt ? revenuHtSaisi : tjm * joursTravailles;
+      const chargesUrssaf = revenuHt * URSSAF_RATE;
+      const apresUrssaf = revenuHt - chargesUrssaf;
+      const montantPas = apresUrssaf * tauxPas;
+      const revenuNet = apresUrssaf - montantPas;
+
+      chargesUrssafEl.textContent = formatEuro.format(chargesUrssaf);
+      apresUrssafEl.textContent = formatEuro.format(apresUrssaf);
+      montantPasEl.textContent = formatEuro.format(montantPas);
+      revenuNetEl.textContent = formatEuro.format(revenuNet);
+    }
+
+    revenuHtInput.addEventListener("input", calculate);
+    tjmInput.addEventListener("input", calculate);
+    joursTravaillesInput.addEventListener("input", calculate);
+    tauxPasInput.addEventListener("input", calculate);
+  </script>
+</body>
+</html>
